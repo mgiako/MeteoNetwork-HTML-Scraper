@@ -1,5 +1,6 @@
 """Sensore per MeteoNetwork HTML Scraper."""
 import logging
+import time
 from datetime import timedelta
 from homeassistant.helpers.entity import Entity
 from homeassistant.components.sensor import SensorEntity
@@ -12,36 +13,51 @@ import re
 
 _LOGGER = logging.getLogger(__name__)
 
+# Per quanto tempo tenere l'ultimo dato se la lettura della pagina fallisce
+MAX_ETA_CACHE = 15 * 60
+
 SENSOR_TYPES = {
     "temperatura": {
         "name": "Temperatura",
         "unit": "°C",
-        "icon": "mdi:thermometer"
+        "icon": "mdi:thermometer",
+        "device_class": "temperature",
+        "state_class": "measurement"
     },
     "umidita": {
         "name": "Umidità",
         "unit": "%",
-        "icon": "mdi:water-percent"
+        "icon": "mdi:water-percent",
+        "device_class": "humidity",
+        "state_class": "measurement"
     },
     "pioggia": {
         "name": "Pioggia",
         "unit": "mm",
-        "icon": "mdi:weather-rainy"
+        "icon": "mdi:weather-rainy",
+        "device_class": "precipitation",
+        "state_class": "total_increasing"
     },
     "pressione": {
         "name": "Pressione",
         "unit": "hPa",
-        "icon": "mdi:gauge"
+        "icon": "mdi:gauge",
+        "device_class": "atmospheric_pressure",
+        "state_class": "measurement"
     },
     "radiazione_solare": {
         "name": "Radiazione solare",
         "unit": "W/m²",
-        "icon": "mdi:white-balance-sunny"
+        "icon": "mdi:white-balance-sunny",
+        "device_class": "irradiance",
+        "state_class": "measurement"
     },
     "vento": {
         "name": "Vento",
         "unit": "km/h",
-        "icon": "mdi:weather-windy"
+        "icon": "mdi:weather-windy",
+        "device_class": "wind_speed",
+        "state_class": "measurement"
     }
 }
 
@@ -79,6 +95,7 @@ class MeteoNetworkCoordinator(DataUpdateCoordinator):
         self.sensors = sensors
         self.data = {}
         self._last_valid = {}  # Nuovo: per salvare ultimi valori validi
+        self._last_success = None  # istante dell'ultima lettura riuscita
 
     def _extract_value(self, soup, label, pattern, fallback_div=None):
         # Cerca nello span
@@ -140,9 +157,12 @@ class MeteoNetworkCoordinator(DataUpdateCoordinator):
                 else:
                     results[sensor] = value
 
+            self._last_success = time.monotonic()
             return results
         except Exception as e:
             _LOGGER.error(f"Errore aggiornando dati MeteoNetwork: {e}")
+            if self._last_success is not None and time.monotonic() - self._last_success < MAX_ETA_CACHE:
+                return self.data
             return {}
 
 class MeteoNetworkSensor(CoordinatorEntity, SensorEntity):
@@ -153,6 +173,8 @@ class MeteoNetworkSensor(CoordinatorEntity, SensorEntity):
         self._attr_name = f"{SENSOR_TYPES[sensor_type]['name']} {station_name}"
         self._attr_icon = SENSOR_TYPES[sensor_type]["icon"]
         self._attr_native_unit_of_measurement = SENSOR_TYPES[sensor_type]["unit"]
+        self._attr_device_class = SENSOR_TYPES[sensor_type]["device_class"]
+        self._attr_state_class = SENSOR_TYPES[sensor_type]["state_class"]
         self._attr_unique_id = f"meteonetwork_{station_name}_{sensor_type}"
 
         self._attr_device_info = DeviceInfo(
