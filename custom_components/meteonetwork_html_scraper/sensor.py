@@ -112,7 +112,7 @@ class MeteoNetworkCoordinator(DataUpdateCoordinator):
 
             for sensor in self.sensors:
                 if sensor == "temperatura":
-                    value = self._extract_value(soup, "Temperatura", r"([\d.,]+)\s*[°]C")
+                    value = self._extract_value(soup, "Temperatura", r"([-−]?[\d.,]+)\s*°C")
                 elif sensor == "umidita":
                     value = self._extract_value(soup, "Umidità", r"([\d.,]+)\s*%")
                 elif sensor == "pioggia":
@@ -127,10 +127,10 @@ class MeteoNetworkCoordinator(DataUpdateCoordinator):
                     value = None
 
                 if value is not None:
-                    value = float(value.replace(",", "."))
-                # --- Qui la logica anti-zero solo per temperatura e umidità
+                    value = float(value.replace("−", "-").replace(",", "."))
+                # --- Logica anti-zero solo per umidità (0 °C è una temperatura valida)
                 if sensor in ("temperatura", "umidita"):
-                    if value is not None and value != 0:
+                    if value is not None and (value != 0 or sensor == "temperatura"):
                         self._last_valid[sensor] = value
                         results[sensor] = value
                     elif sensor in self._last_valid:
